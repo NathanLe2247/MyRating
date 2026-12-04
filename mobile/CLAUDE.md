@@ -277,6 +277,12 @@ Jest via `jest-expo` with React Native Testing Library. `npm test` runs it;
   Expo's `fetch` global is lazy, and if nothing sets it, Jest's teardown
   loads it against the web mock and logs "Cannot log after tests are done"
   (#102).
+- Get a test `QueryClient` from `createTestQueryClient()`
+  (`src/test-utils/query-client.tsx`), or render a component with
+  `renderWithQueryClient`. Never call `new QueryClient(` in a test: the
+  helper holds the options below, so a new wrapper can't forget them (#103).
+  Call it once per test (in the wrapper or `beforeEach`) so no cache is
+  shared between tests.
 - A test `QueryClient` sets `gcTime: Infinity` (with `retry: false`).
   Otherwise React Query starts a 5-minute garbage-collection timer for each
   unobserved query, and that timer keeps the Jest worker alive after the
