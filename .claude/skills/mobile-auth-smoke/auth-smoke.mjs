@@ -15,6 +15,7 @@
 // +1 555-555-01xx phones, which accept code 424242 and send nothing.
 import { chromium } from 'playwright';
 import { isPhoneTaken } from './phone-taken.mjs';
+import { clerkFapiRoute } from './clerk-fapi-route.mjs';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:8099';
 const OUT = process.argv[2] ?? '.';
@@ -71,20 +72,19 @@ const ctx = await browser.newContext({
 });
 const page = await ctx.newPage();
 
-// Same mechanism as @clerk/testing: tag every Frontend API call with the
-// testing token so the dev instance skips bot protection. Also switch the
-// captcha off in the environment payload — the token alone doesn't stop
-// clerk-js from rendering the Turnstile widget and waiting on it.
+// Tag Frontend API calls with the testing token and switch the captcha off
+// (see clerk-fapi-route.mjs). A slow or failing Clerk request is retried once;
+// the current step collects the notes, and a request that still fails marks
+// that step FAIL instead of crashing the run (#121).
+const fapi = { retries: [], failures: [] };
 if (testingToken) {
-  await page.route(/\.clerk\.accounts\.dev\/v1\//, async (route) => {
-    const url = new URL(route.request().url());
-    url.searchParams.set('__clerk_testing_token', testingToken);
-    if (!url.pathname.endsWith('/v1/environment')) return route.continue({ url: url.toString() });
-    const response = await route.fetch({ url: url.toString() });
-    const json = await response.json();
-    if (json.user_settings?.sign_up) json.user_settings.sign_up.captcha_enabled = false;
-    await route.fulfill({ response, json });
-  });
+  await page.route(
+    /\.clerk\.accounts\.dev\/v1\//,
+    clerkFapiRoute(testingToken, {
+      retry: (note) => fapi.retries.push(note),
+      fail: (note) => fapi.failures.push(note),
+    })
+  );
 }
 
 const errors = [];
@@ -259,12 +259,18 @@ async function step(name, fn, { needsAccount = false } = {}) {
     results.push({ name, status: 'skip', note: 'no CLERK_SECRET_KEY' });
     return;
   }
+  fapi.retries.length = 0;
+  fapi.failures.length = 0;
+  // A Clerk Frontend API failure (after its retry) is the likely cause of
+  // whatever the step then saw, so it leads the note; retries are noted too.
+  const withFapi = (note) => [...fapi.failures, ...fapi.retries, note].filter(Boolean).join('; ');
   try {
     await toSignIn();
     if (needsAccount) await assertDevInstance();
-    results.push({ name, status: 'pass', note: (await fn()) ?? '' });
+    const note = (await fn()) ?? '';
+    results.push({ name, status: fapi.failures.length ? 'FAIL' : 'pass', note: withFapi(note) });
   } catch (e) {
-    results.push({ name, status: 'FAIL', note: e.message.split('\n')[0] });
+    results.push({ name, status: 'FAIL', note: withFapi(e.message.split('\n')[0]) });
   }
   const file = `${String(++n).padStart(2, '0')}-${slug(name)}.png`;
   await page.screenshot({ path: `${OUT}/${file}` }).catch(() => {});
