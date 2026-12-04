@@ -92,9 +92,12 @@ export function clerkFapiRoute(testingToken, reporter, { timeout }) {
 
 // Files reporter notes under the smoke step that was running when each
 // request started. begin(result) at the start of each step; end() before
-// teardown, after which notes go to `outside` (printed, never a step FAIL).
+// teardown. Once end() has run, every note goes to `outside` (printed, never
+// a step FAIL), including notes from requests that started during a step and
+// were then cut off by teardown.
 export function fapiTracker() {
   let current = null;
+  let ended = false;
   const outside = [];
   return {
     outside,
@@ -103,13 +106,15 @@ export function fapiTracker() {
       current = result;
     },
     end() {
+      ended = true;
       current = null;
     },
     reporter() {
       const sink = current?.fapi;
+      const to = (list) => (ended || !sink ? outside : sink[list]);
       return {
-        note: (msg) => (sink ? sink.notes : outside).push(msg),
-        fail: (msg) => (sink ? sink.failures : outside).push(msg),
+        note: (msg) => to('notes').push(msg),
+        fail: (msg) => to('failures').push(msg),
       };
     },
   };

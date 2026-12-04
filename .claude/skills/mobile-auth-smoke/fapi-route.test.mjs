@@ -165,6 +165,30 @@ test('requests cut off after the last step are reported outside any step', async
   assert.equal(fapi.outside.length, 2);
 });
 
+test('a request in flight when teardown starts reports outside any step, not on the last step', async () => {
+  const fapi = fapiTracker();
+  const step = { name: 'last', status: 'pass', note: 'ok' };
+  fapi.begin(step);
+  // The fetch starts during the step and is still pending when end() runs;
+  // browser.close() then makes it reject (twice, with the retry).
+  const { route } = fakeRoute(ENV_URL, []);
+  let rejectFetch;
+  route.fetch = () =>
+    new Promise((_, reject) => {
+      rejectFetch = reject;
+    });
+  const pending = clerkFapiRoute(TOKEN, fapi.reporter, { timeout: 50 })(route);
+  await Promise.resolve();
+  fapi.end();
+  rejectFetch(new Error('route.fetch: Target page, context or browser has been closed'));
+  await new Promise((r) => setTimeout(r, 0));
+  rejectFetch(new Error('route.fetch: Target page, context or browser has been closed'));
+  await pending;
+  assert.deepEqual(finalizeResult(step), { name: 'last', status: 'pass', note: 'ok' });
+  assert.equal(fapi.outside.length, 2);
+  assert.match(fapi.outside[1], /failed after a retry: .*has been closed/);
+});
+
 test('both attempts fit inside one step wait, so the note lands before the step ends', () => {
   const T = 30000; // auth-smoke.mjs's step wait
   assert.ok(attemptTimeout(T) > 0);

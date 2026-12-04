@@ -216,8 +216,10 @@ symbols), real SMS delivery, the "keep me logged in" checkbox (not wired).
   retry fails too, the request is aborted, the step is marked FAIL with
   "Clerk FAPI … failed after a retry: …" leading its note, and the run
   continues. Notes go to the step that was running when the request
-  started, even if they arrive after it ended; requests cut off at teardown
-  are listed under `clerkFapiOutsideSteps` in the JSON instead. The handler
+  started, even if they arrive after it ended. Once the last step is done,
+  any later note (such as a request from that step that `browser.close()`
+  cut off) is listed under `clerkFapiOutsideSteps` in the JSON instead, and
+  never marks a step FAIL. The handler
   never rejects: a non-JSON or 4xx body is passed to the page unedited, and
   a route the page abandoned (navigated away, context closed) is only noted.
   A FAIL with a Clerk FAPI note is Clerk, not the app: rerun before blaming
