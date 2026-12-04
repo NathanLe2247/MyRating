@@ -9,6 +9,10 @@
 #                                     stack is shared, don't run this from
 #                                     parallel workers)
 #
+# Also runs the mobile-auth-smoke skill's node:test files
+# (.claude/skills/mobile-auth-smoke/*.test.mjs) when that folder changed,
+# and always under --full.
+#
 # Prints one PASS / FAIL / SKIP line per check and exits 1 on any FAIL.
 # Never touches the linked (production) Supabase project.
 set -uo pipefail
@@ -150,6 +154,24 @@ if [ $FULL = 1 ] || touched 'frontend/|shared/'; then check_node_app frontend; f
 # shared/'s tests compare its enum schemas against the migrations, so a
 # migration change re-runs them too.
 if [ $FULL = 1 ] || touched 'shared/|backend/supabase/migrations/'; then check_node_app shared; fi
+
+# The mobile-auth-smoke skill's helpers have node:test files (#128). They need
+# no deps, so run them with plain node. The files go in as a shell glob, since
+# `node --test <dir>/` doesn't pick them up. Some tests use real timers of up
+# to ~30 s; --test-timeout only stops a hung test from stalling the gate.
+SMOKE_SKILL=.claude/skills/mobile-auth-smoke
+if [ $FULL = 1 ] || touched "$SMOKE_SKILL/"; then
+  smoke_tests=()
+  for f in "$SMOKE_SKILL"/*.test.mjs; do [ -f "$f" ] && smoke_tests+=("$f"); done
+  if [ ${#smoke_tests[@]} = 0 ]; then
+    result SKIP "$SMOKE_SKILL: no *.test.mjs files"
+  elif ! command -v node >/dev/null; then
+    result FAIL "$SMOKE_SKILL: node not installed"
+    FAILED=1
+  else
+    run "$SMOKE_SKILL: node --test" . node --test --test-timeout=120000 "${smoke_tests[@]}"
+  fi
+fi
 
 # Edge functions import shared/ as @myrating/shared (backend/CLAUDE.md), so a
 # shared/ change re-checks every file of those functions too.

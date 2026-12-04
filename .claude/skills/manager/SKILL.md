@@ -153,7 +153,9 @@ cp mobile/.env.local "$T/mobile/" 2>/dev/null   # Clerk key for the smoke test
    a local `supabase db reset` (migrations + `seed.sql`) followed by the
    pgTAP suite (`supabase test db --local`) when anything under
    `backend/supabase/migrations/`, `seed.sql` or `tests/` changed. A failing
-   pgTAP test fails the gate. Only one gate runs at a time because the local
+   pgTAP test fails the gate. It also runs the `mobile-auth-smoke` skill's
+   `node --test` files (`.claude/skills/mobile-auth-smoke/*.test.mjs`), and a
+   failing one fails the gate. Only one gate runs at a time because the local
    Supabase stack is shared.
 2. **Smoke:** if `mobile/` changed, run the `mobile-auth-smoke` skill against
    `$T`. It boots the app on web and drives the sign-in and sign-up flows, so
