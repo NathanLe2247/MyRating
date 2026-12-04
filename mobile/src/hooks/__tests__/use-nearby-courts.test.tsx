@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { getCurrentPositionAsync, useForegroundPermissions } from 'expo-location';
 import type { ReactNode } from 'react';
@@ -12,6 +12,7 @@ import {
   NearbyCourtsRadiusMeters,
 } from '@/constants/courts';
 import { useNearbyCourts } from '@/hooks/use-nearby-courts';
+import { createTestQueryClient } from '@/test-utils/query-client';
 import type { NearbyCourtsState } from '@/types/play';
 
 jest.mock('expo-location', () => ({
@@ -57,7 +58,7 @@ function setPermission(status: 'granted' | 'denied' | 'undetermined' | null, can
 function wrapper({ children }: { children: ReactNode }) {
   // gcTime: Infinity stops React Query from scheduling its 5-minute garbage-collection
   // timer for unobserved queries; that timer kept the Jest worker alive (#98).
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const client = createTestQueryClient();
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 

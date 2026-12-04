@@ -1,7 +1,7 @@
 import { useAuth, useUser } from '@clerk/expo';
 import type { MatchmakingAction, MatchmakingState } from '@myrating/shared';
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { getCurrentPositionAsync } from 'expo-location';
 import type { ReactNode } from 'react';
@@ -21,6 +21,7 @@ import {
   matchState,
   searchingState,
 } from '@/test-utils/matchmaking';
+import { createTestQueryClient } from '@/test-utils/query-client';
 
 jest.mock('@clerk/expo', () => ({ useAuth: jest.fn(), useUser: jest.fn() }));
 jest.mock('@/config/supabase', () => ({ useSupabaseClient: jest.fn() }));
@@ -71,7 +72,7 @@ let client: QueryClient;
 
 function render() {
   // No garbage-collection timers, so nothing outlives the test.
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MatchmakingProvider>{children}</MatchmakingProvider>

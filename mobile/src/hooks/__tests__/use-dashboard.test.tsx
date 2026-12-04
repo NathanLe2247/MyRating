@@ -1,10 +1,11 @@
 import { useAuth } from '@clerk/expo';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { useSupabaseClient } from '@/config/supabase';
 import { useDashboard } from '@/hooks/use-dashboard';
+import { createTestQueryClient } from '@/test-utils/query-client';
 
 jest.mock('@clerk/expo', () => ({
   useAuth: jest.fn(),
@@ -29,7 +30,7 @@ function mockRatingResponse(response: { data: unknown; error: unknown }) {
 function wrapper({ children }: { children: ReactNode }) {
   // gcTime: Infinity stops React Query from scheduling its 5-minute garbage-collection
   // timer for unobserved queries; that timer kept the Jest worker alive (#98).
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const client = createTestQueryClient();
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
