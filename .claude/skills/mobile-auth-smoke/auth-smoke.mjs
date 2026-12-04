@@ -15,7 +15,7 @@
 // +1 555-555-01xx phones, which accept code 424242 and send nothing.
 import { chromium } from 'playwright';
 import { isPhoneTaken } from './phone-taken.mjs';
-import { clerkFapiRoute } from './clerk-fapi-route.mjs';
+import { attemptTimeout, clerkFapiRoute, fapiTracker, finalizeResult } from './clerk-fapi-route.mjs';
 
 const BASE = process.env.BASE_URL ?? 'http://localhost:8099';
 const OUT = process.argv[2] ?? '.';
@@ -73,17 +73,15 @@ const ctx = await browser.newContext({
 const page = await ctx.newPage();
 
 // Tag Frontend API calls with the testing token and switch the captcha off
-// (see clerk-fapi-route.mjs). A slow or failing Clerk request is retried once;
-// the current step collects the notes, and a request that still fails marks
-// that step FAIL instead of crashing the run (#121).
-const fapi = { retries: [], failures: [] };
+// (see clerk-fapi-route.mjs). A slow or failing Clerk request is retried once,
+// with both attempts inside one step wait (T); its notes go to the step that
+// made it, and a request that still fails marks that step FAIL instead of
+// crashing the run (#121).
+const fapi = fapiTracker();
 if (testingToken) {
   await page.route(
     /\.clerk\.accounts\.dev\/v1\//,
-    clerkFapiRoute(testingToken, {
-      retry: (note) => fapi.retries.push(note),
-      fail: (note) => fapi.failures.push(note),
-    })
+    clerkFapiRoute(testingToken, fapi.reporter, { timeout: attemptTimeout(T) })
   );
 }
 
@@ -259,18 +257,18 @@ async function step(name, fn, { needsAccount = false } = {}) {
     results.push({ name, status: 'skip', note: 'no CLERK_SECRET_KEY' });
     return;
   }
-  fapi.retries.length = 0;
-  fapi.failures.length = 0;
-  // A Clerk Frontend API failure (after its retry) is the likely cause of
-  // whatever the step then saw, so it leads the note; retries are noted too.
-  const withFapi = (note) => [...fapi.failures, ...fapi.retries, note].filter(Boolean).join('; ');
+  // Clerk FAPI notes may arrive after the step ends; they're filed on this
+  // object and merged in by finalizeResult() when the results are printed.
+  const result = { name, status: 'pass', note: '' };
+  results.push(result);
+  fapi.begin(result);
   try {
     await toSignIn();
     if (needsAccount) await assertDevInstance();
-    const note = (await fn()) ?? '';
-    results.push({ name, status: fapi.failures.length ? 'FAIL' : 'pass', note: withFapi(note) });
+    result.note = (await fn()) ?? '';
   } catch (e) {
-    results.push({ name, status: 'FAIL', note: withFapi(e.message.split('\n')[0]) });
+    result.status = 'FAIL';
+    result.note = e.message.split('\n')[0];
   }
   const file = `${String(++n).padStart(2, '0')}-${slug(name)}.png`;
   await page.screenshot({ path: `${OUT}/${file}` }).catch(() => {});
@@ -602,7 +600,11 @@ await step(
   { needsAccount: true }
 );
 
+// Requests cut off by teardown belong to no step: their notes are printed
+// under clerkFapiOutsideSteps, never as a step FAIL.
+fapi.end();
 await browser.close();
+const final = results.map(finalizeResult);
 
 // 422s are Clerk's "account not found" responses the negative checks expect;
 // the COOP line comes from the Google popup.
@@ -611,11 +613,12 @@ console.log(
   JSON.stringify(
     {
       testingToken: Boolean(testingToken),
-      results,
+      results: final,
       consoleErrors: [...new Set(errors)].filter((e) => !expected.test(e)),
+      clerkFapiOutsideSteps: fapi.outside,
     },
     null,
     2
   )
 );
-process.exit(results.some((r) => r.status === 'FAIL') ? 1 : 0);
+process.exit(final.some((r) => r.status === 'FAIL') ? 1 : 0);

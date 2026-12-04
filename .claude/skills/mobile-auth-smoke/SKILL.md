@@ -209,11 +209,18 @@ symbols), real SMS delivery, the "keep me logged in" checkbox (not wired).
   several sign-ups), which used to crash the run with `route.fetch: Timeout
   30000ms exceeded` or leave `/sso-callback` stuck on "Finishing Google
   sign-in…" with a `ClerkRuntimeError` toast ("landed on null"). The route
-  handler (`clerk-fapi-route.mjs`) now fetches it with an explicit 45 s
-  timeout and retries once on a timeout, network error, 429 or 5xx; the
-  step's note says "Clerk FAPI … retried once after: …". If the retry fails
-  too, the request is aborted, the step is marked FAIL with "Clerk FAPI …
-  failed after a retry: …" leading its note, and the run continues. A FAIL
-  with that note is Clerk, not the app: rerun before blaming the PR.
+  handler (`clerk-fapi-route.mjs`) now fetches it with an explicit
+  per-attempt timeout, `(T − 2 s) / 2` = 14 s, so the first try and one
+  retry (on a timeout, network error, 429 or 5xx) both finish inside one
+  30 s step wait. The note says "Clerk FAPI … retried once after: …". If the
+  retry fails too, the request is aborted, the step is marked FAIL with
+  "Clerk FAPI … failed after a retry: …" leading its note, and the run
+  continues. Notes go to the step that was running when the request
+  started, even if they arrive after it ended; requests cut off at teardown
+  are listed under `clerkFapiOutsideSteps` in the JSON instead. The handler
+  never rejects: a non-JSON or 4xx body is passed to the page unedited, and
+  a route the page abandoned (navigated away, context closed) is only noted.
+  A FAIL with a Clerk FAPI note is Clerk, not the app: rerun before blaming
+  the PR.
   `node --test .claude/skills/mobile-auth-smoke/fapi-route.test.mjs` covers
   the handler with a stubbed route.
