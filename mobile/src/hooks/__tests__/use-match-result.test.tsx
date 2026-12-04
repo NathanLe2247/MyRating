@@ -1,7 +1,7 @@
 import { useAuth, useUser } from '@clerk/expo';
 import type { MatchmakingState, MatchResultsState } from '@myrating/shared';
 import { FunctionsHttpError } from '@supabase/supabase-js';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
@@ -15,6 +15,7 @@ import { en } from '@/i18n/en';
 import { MatchResultProvider } from '@/providers/match-result-provider';
 import { MatchmakingProvider } from '@/providers/matchmaking-provider';
 import { asPlayerB, DemoRatingChange, resultState } from '@/test-utils/match-results';
+import { createTestQueryClient } from '@/test-utils/query-client';
 import { idleState, MatchId, matchState, searchingState } from '@/test-utils/matchmaking';
 import { addGame, stepPoints } from '@/utils/match-result';
 
@@ -52,7 +53,7 @@ const resultCalls = () =>
 let client: QueryClient;
 
 function render() {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  client = createTestQueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>
       <MatchmakingProvider>
