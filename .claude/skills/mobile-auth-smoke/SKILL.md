@@ -60,7 +60,7 @@ npm init -y >/dev/null && npm i -s playwright@1 && npx playwright install chromi
 The script imports `playwright`, so run a copy from the driver directory:
 
 ```bash
-cp /Users/quan/myRating/.claude/skills/mobile-auth-smoke/{auth-smoke,phone-taken}.mjs $DRIVER/
+cp /Users/quan/myRating/.claude/skills/mobile-auth-smoke/{auth-smoke,phone-taken,clerk-fapi-route}.mjs $DRIVER/
 mkdir -p $DRIVER/shots && cd $DRIVER && node auth-smoke.mjs $DRIVER/shots
 ```
 
@@ -204,3 +204,25 @@ symbols), real SMS delivery, the "keep me logged in" checkbox (not wired).
   checks, the Google popup's Cross-Origin-Opener-Policy warning.
 - **Server exit 144** means the Expo process was killed; restart step 2.
   A run against a dead server fails every step with `page.goto` errors.
+- **Slow Clerk Frontend API (#121).** The dev instance sometimes stalls or
+  rate-limits `/v1/environment` (often the `POST ...&_method=PATCH` after
+  several sign-ups), which used to crash the run with `route.fetch: Timeout
+  30000ms exceeded` or leave `/sso-callback` stuck on "Finishing Google
+  sign-in…" with a `ClerkRuntimeError` toast ("landed on null"). The route
+  handler (`clerk-fapi-route.mjs`) now fetches it with an explicit
+  per-attempt timeout, `(T − 2 s) / 2` = 14 s, so the first try and one
+  retry (on a timeout, network error, 429 or 5xx) both finish inside one
+  30 s step wait. The note says "Clerk FAPI … retried once after: …". If the
+  retry fails too, the request is aborted, the step is marked FAIL with
+  "Clerk FAPI … failed after a retry: …" leading its note, and the run
+  continues. Notes go to the step that was running when the request
+  started, even if they arrive after it ended. Once the last step is done,
+  any later note (such as a request from that step that `browser.close()`
+  cut off) is listed under `clerkFapiOutsideSteps` in the JSON instead, and
+  never marks a step FAIL. The handler
+  never rejects: a non-JSON or 4xx body is passed to the page unedited, and
+  a route the page abandoned (navigated away, context closed) is only noted.
+  A FAIL with a Clerk FAPI note is Clerk, not the app: rerun before blaming
+  the PR.
+  `node --test .claude/skills/mobile-auth-smoke/fapi-route.test.mjs` covers
+  the handler with a stubbed route.
